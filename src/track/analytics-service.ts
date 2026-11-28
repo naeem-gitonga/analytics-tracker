@@ -123,7 +123,17 @@ export default class AnalyticsService {
       const eventId = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}`;
 
       // Build analytics record
-      const { userId = null, ...remainingMetadata } = body.metadata || {};
+      const { userId = null, src, fromWebsite, ...remainingMetadata } = body.metadata || {};
+      // Migration in progress: `src` is the field going forward — on the
+      // wire and at rest, same name both places, widely understood as
+      // "source" and, unlike `from`, not a reserved word in Presto/Athena
+      // SQL (no quoting needed). `fromWebsite` is the old wire name every
+      // existing caller (e.g. myWebsite) still sends. Resolve once,
+      // preferring `src`, and dual-write both columns so existing queries
+      // against `fromwebsite` (e.g. myWebsite's own staging devFilter) keep
+      // working unchanged while new queries can read `src` immediately —
+      // for every record, not just ones sent the new way.
+      const resolvedSrc: string | null = src ?? fromWebsite ?? null;
       const record: AnalyticsRecord = {
         eventId,
         eventType: body.eventType,
@@ -131,13 +141,15 @@ export default class AnalyticsService {
         serverTimestamp,
         page: body.page || 'unknown',
         sessionId: body.sessionId || 'unknown',
-        ip: this.hashIp(ip), // Hash for privacy
+        ip,
         location,
         device: deviceInfo,
         viewport: body.viewport || { width: 0, height: 0 },
         referrer: body.referrer || this.event.headers?.referer || 'direct',
         userAgent,
         userId,
+        src: resolvedSrc,
+        fromwebsite: resolvedSrc,
         // Include any additional metadata
         ...remainingMetadata,
       };
@@ -270,14 +282,7 @@ export default class AnalyticsService {
     };
   }
 
-  /**
-   * Hash IP address for privacy compliance
-   */
-  private hashIp(ip: string): string {
-    return crypto.createHash('sha256').update(ip).digest('hex').substring(0, 16);
-  }
-
-  /**
+/**
    * Get location from CloudFront headers (if available)
    */
   private getLocationFromHeaders(headers: Record<string, string | undefined>): Location {

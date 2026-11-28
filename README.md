@@ -116,8 +116,8 @@ curl -X POST https://your-api-url.execute-api.us-east-1.amazonaws.com/prod/track
     "userAgent": "Mozilla/5.0...",
     "viewport": { "width": 1920, "height": 1080 },
     "sessionId": "abc123",
-    "referrer": "https://google.com"
-    "fromWebsite": "LinkedIn"
+    "referrer": "https://google.com",
+    "metadata": { "src": "LinkedIn" }
   }'
 ```
 
@@ -134,8 +134,32 @@ curl -X POST https://your-api-url.execute-api.us-east-1.amazonaws.com/prod/track
 - `viewport` (object): `{ width: number, height: number }`
 - `sessionId` (string): Session identifier
 - `referrer` (string): Referrer URL
-- `metadata` (object): Any additional custom data
-- `fromWebsite` (string): use for promo code to track promotions or other data relavant to where the interest comes from
+- `metadata` (object): Any additional custom data. Two keys inside it are
+  handled specially rather than just passed through as-is — see "Tracking
+  where interest came from (`src` / `fromWebsite`)" below.
+
+### Tracking where interest came from (`src` / `fromWebsite`)
+
+There is no top-level `fromWebsite` request field — despite how earlier
+versions of this doc read, it only ever worked nested inside `metadata`
+(`metadata: { fromWebsite: "LinkedIn" }`), which is still how myWebsite
+sends it today.
+
+`src` is the field going forward (`metadata: { src: "LinkedIn" }`) —
+`fromWebsite` is being migrated away from, since this service isn't only
+for tracking website traffic anymore. Widely understood as "source," and
+unlike `from` it's not a reserved word in Presto/Athena's SQL dialect, so
+it needs no quoting in queries — and it's the same name on both the wire
+and at rest.
+
+Send whichever one fits your caller; `analytics-service.ts` resolves them
+(preferring `src` if a caller somehow sends both) and writes the result
+to **both** stored columns — `src` (the new one) and `fromwebsite` (the
+old one, kept backward compatible) — on every record, regardless of
+which key the caller actually sent. That means existing queries against
+`fromwebsite` (e.g. myWebsite's own staging/production `devFilter`) keep
+working unchanged, while new queries can read `src` immediately, even for
+old rows written before this field existed.
 
 ### Response
 
@@ -218,6 +242,22 @@ LOCATION 's3://app1-analytics-prod/analytics/';
 -- Load partitions
 MSCK REPAIR TABLE analytics_db.app1_events;
 ```
+
+#### Migrating an already-deployed table to add `src`
+
+This repo has no checked-in DDL for any already-deployed table (the
+`sql/athena-setup.sql` referenced above doesn't exist here — whatever
+table you're running against today was set up by hand). The Lambda now
+writes `src` on every new record regardless, but Athena only returns
+columns actually declared on the table, so an existing table needs:
+
+```sql
+ALTER TABLE analytics_db.YOUR_TABLE_NAME ADD COLUMNS (src STRING);
+```
+
+Run once per already-deployed table (e.g. `mypersonalwebsite_analytics`).
+Rows written before this migration will show `src` as `NULL` — only
+`fromwebsite` is backfilled for those, same as before.
 
 ### 2. Run Queries
 
@@ -354,7 +394,8 @@ Events are stored as JSON with this structure:
   };
   referrer: string;          // Referrer URL
   userAgent: string;         // User agent string
-  fromWebsite: string;
+  src: string | null;        // Resolved from metadata.src / metadata.fromWebsite
+  fromwebsite: string | null; // Same value, kept for backward-compatible queries
   // ... any custom metadata
 }
 ```

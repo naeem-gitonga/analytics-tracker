@@ -55,5 +55,13 @@ export interface AnalyticsRecord {
   referrer: string;
   userAgent: string;
   userId: string | null;
+  // `src` is the field going forward — same name on the wire
+  // (metadata.src) and at rest, widely understood as "source" and,
+  // unlike `from`, not a reserved word in Presto/Athena SQL (no quoting
+  // needed). `fromwebsite` is kept in lockstep for backward compatibility
+  // with existing queries during the migration away from
+  // metadata.fromWebsite, the old wire name (see analytics-service.ts).
+  src: string | null;
+  fromwebsite: string | null;
   [key: string]: any;
 }
