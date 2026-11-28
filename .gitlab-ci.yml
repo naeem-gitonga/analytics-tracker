@@ -5,12 +5,21 @@ stages:
 
 image: node:24.12.0
 
+# Skip pipelines for docs-only pushes. `changes` matches if ANY listed file
+# changed, so this must list the files that SHOULD trigger a pipeline;
+# blocking on README.md alone would also skip any push that merely touches it.
 workflow:
   rules:
     - changes:
-        - README.md
-      when: never
-    - when: always
+        - src/**/*
+        - cdk/**/*
+        - package.json
+        - package-lock.json
+        - tsconfig.json
+        - serverless.yml
+        - webpack.config.js
+        - .gitlab-ci.yml
+    - when: never
 
 .never_on_mr_rules:
   rules:
@@ -28,7 +37,7 @@ workflow:
   - cd cdk
   - npm i
   - npm i --save-dev @types/node
-  - npm i -g aws-cdk typescript ts-node
+  - npm i -g aws-cdk typescript@5.9.3 ts-node
 
 .assume_role: &assume_role
   - >

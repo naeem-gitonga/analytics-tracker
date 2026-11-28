@@ -172,7 +172,7 @@ export class AnalyticsTrackerStack extends Stack {
             'bash',
             '-c',
             [
-              'npm install -g typescript @types/node @types/aws-lambda @aws-sdk/client-s3',
+              'npm install -g typescript@5.9.3 @types/node @types/aws-lambda @aws-sdk/client-s3',
               'cp -r /asset-input/. /tmp/build/',
               'cd /tmp/build',
               'tsc track/handler.ts track/analytics-service.ts declarations/analytics.d.ts --outDir /asset-output --esModuleInterop --module commonjs --target es2020 --lib es2020 --skipLibCheck',
