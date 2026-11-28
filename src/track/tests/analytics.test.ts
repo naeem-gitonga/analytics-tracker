@@ -14,7 +14,16 @@ jest.mock('@aws-sdk/client-s3', () => {
 });
 
 // Get access to the mock send function
-const { __mockSend: mockSend } = jest.requireMock('@aws-sdk/client-s3');
+const { __mockSend: mockSend, PutObjectCommand: mockPutObjectCommand } = jest.requireMock('@aws-sdk/client-s3');
+
+// Parses the record actually written to S3 out of the last PutObjectCommand
+// call — the only way to inspect what handle() decided to store, since it
+// never appears in the HTTP response.
+function lastStoredRecord(): Record<string, unknown> {
+  const calls = (mockPutObjectCommand as jest.Mock).mock.calls;
+  const input = calls[calls.length - 1][0];
+  return JSON.parse(input.Body);
+}
 
 function createMockEvent(
   body: object,
@@ -1210,5 +1219,101 @@ describe('AnalyticsService - Exception Handling', () => {
 
     // Restore original
     Intl.DateTimeFormat = originalDateTimeFormat;
+  });
+});
+
+describe('AnalyticsService - src/fromWebsite migration', () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = {
+      ...originalEnv,
+      ALLOWED_BUCKETS: 'test-bucket',
+      CORS_ORIGINS: 'https://naeemgitonga.com',
+      NODE_ENV: 'cicd',
+    };
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
+  test('a new-style caller sending metadata.src gets it dual-written to src and fromwebsite', async () => {
+    const event = createMockEvent({
+      bucket: 'test-bucket',
+      eventType: 'payment_link_click',
+      timestamp: new Date().toISOString(),
+      metadata: { src: 'email' },
+    });
+
+    const result = await track(event, {} as Context, () => {});
+
+    expect(result.statusCode).toBe(200);
+    const record = lastStoredRecord();
+    expect(record.src).toBe('email');
+    expect(record.fromwebsite).toBe('email');
+  });
+
+  test('an old-style caller sending metadata.fromWebsite still gets both columns populated', async () => {
+    const event = createMockEvent({
+      bucket: 'test-bucket',
+      eventType: 'page_view',
+      timestamp: new Date().toISOString(),
+      metadata: { fromWebsite: 'LinkedIn' },
+    });
+
+    const result = await track(event, {} as Context, () => {});
+
+    expect(result.statusCode).toBe(200);
+    const record = lastStoredRecord();
+    expect(record.src).toBe('LinkedIn');
+    expect(record.fromwebsite).toBe('LinkedIn');
+  });
+
+  test('src wins when a caller sends both src and fromWebsite', async () => {
+    const event = createMockEvent({
+      bucket: 'test-bucket',
+      eventType: 'page_view',
+      timestamp: new Date().toISOString(),
+      metadata: { src: 'postcard', fromWebsite: 'LinkedIn' },
+    });
+
+    const result = await track(event, {} as Context, () => {});
+
+    expect(result.statusCode).toBe(200);
+    const record = lastStoredRecord();
+    expect(record.src).toBe('postcard');
+    expect(record.fromwebsite).toBe('postcard');
+  });
+
+  test('both columns are null when neither src nor fromWebsite is sent', async () => {
+    const event = createMockEvent({
+      bucket: 'test-bucket',
+      eventType: 'page_view',
+      timestamp: new Date().toISOString(),
+    });
+
+    const result = await track(event, {} as Context, () => {});
+
+    expect(result.statusCode).toBe(200);
+    const record = lastStoredRecord();
+    expect(record.src).toBeNull();
+    expect(record.fromwebsite).toBeNull();
+  });
+
+  test('fromWebsite is consumed, not also spread raw into the record under its original key', async () => {
+    const event = createMockEvent({
+      bucket: 'test-bucket',
+      eventType: 'page_view',
+      timestamp: new Date().toISOString(),
+      metadata: { src: 'email', fromWebsite: 'LinkedIn', other: 'kept' },
+    });
+
+    const result = await track(event, {} as Context, () => {});
+
+    expect(result.statusCode).toBe(200);
+    const record = lastStoredRecord();
+    expect(record.other).toBe('kept');
+    expect(Object.keys(record)).not.toContain('fromWebsite');
   });
 });
