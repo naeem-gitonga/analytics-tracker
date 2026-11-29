@@ -14,8 +14,12 @@ new AnalyticsTrackerStack(
     allowedBuckets: [
       'test-analytics-gtng',
     ],
+    managedBuckets: [
+      'hoa-analytics-staging',
+    ],
     corsOrigins: [
       'https://staging.naeemgitonga.com',
+      'https://hoa-8vun1w72q-naeemgitongas-projects.vercel.app',
     ],
     functionPrefix: 'analytics-staging',
     apiName: 'analytics-api-staging',
@@ -37,9 +41,12 @@ new AnalyticsTrackerStack(
   {
     managedBuckets: [
       'test-analytics-gtng',
+      'hoa-analytics-prod',
     ],
     corsOrigins: [
       'https://naeemgitonga.com',
+      // HOA has no production domain yet — replace before its first prod deploy.
+      'https://REPLACE_WITH_HOA_PROD_DOMAIN',
     ],
     functionPrefix: 'analytics-prod',
     apiName: 'analytics-api-prod',
